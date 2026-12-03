@@ -507,7 +507,215 @@ class AwsInventoryTests(unittest.TestCase):
              {"serviceArns": ["arn:aws:ecs:us-east-1:123456789012:service/prod-cluster/api-svc"]}),
             ("ecs describe-services",
              {"services": [{"serviceName": "api-svc", "tags": [{"Key": "env", "Value": "prod"}]}]}),
+            ("lambda list-functions", {"Functions": []}),
         ])
+
+    def test_lambda_inventory_keeps_same_name_functions_separate_by_arn(self):
+        resources = []
+        for region in ("us-east-1", "us-west-2"):
+            arn = f"arn:aws:lambda:{region}:123456789012:function:deploy"
+            zip_arn = f"arn:aws:lambda:{region}:123456789012:function:zip"
+            runner = fake_runner([
+                ("lambda list-functions", {"Functions": [
+                    {"FunctionArn": arn, "PackageType": "Image", "Environment": {"Variables": {"SECRET": "test"}},
+                     "VpcConfig": {"VpcId": "vpc-123", "SubnetIds": ["subnet-1", "subnet-2"]}},
+                    {"FunctionArn": zip_arn, "PackageType": "Zip"},
+                    {"FunctionArn": f"arn:aws:lambda:{region}:123456789012:function:"},
+                ]}),
+                ("lambda list-tags", {"Tags": {"vdr.fedramp.io/multi-agency": "true"}}),
+                (f"--function-name {arn}", {"FunctionUrlConfigs": [
+                    {"FunctionUrl": "https://example.test/", "FunctionArn": arn, "AuthType": "AWS_IAM"},
+                ]}),
+                (f"--function-name {zip_arn}", {"FunctionUrlConfigs": []}),
+            ])
+            warnings = []
+            patterns = [item for item in self.patterns if item.get("provider") == "aws"]
+            image, zipped = self.mod._aws_lambda_inventory(
+                runner, "prod", region, patterns, warnings, "123456789012",
+            )
+            self.assertEqual([f"A Lambda function in {region} has no in-scope function ARN"], warnings)
+            self.assertEqual(arn, image["providerUri"])
+            self.assertEqual("Image", image["packageType"])
+            self.assertEqual("Zip", zipped["packageType"])
+            self.assertEqual([], zipped["functionUrls"])
+            self.assertEqual(["subnet-1", "subnet-2"], image["subnets"])
+            self.assertEqual({"vdr.fedramp.io/multi-agency": "true"}, image["vdrTags"])
+            self.assertEqual([{"targetArn": arn, "authentication": "AWS_IAM"}], image["functionUrls"])
+            self.assertNotIn("SECRET", json.dumps(image))
+            resources.append(image)
+        self.assertEqual(["deploy", "deploy"], [entry["name"] for entry in resources])
+        self.assertEqual(2, len({entry["identifier"] for entry in resources}))
+
+    def test_lambda_arn_validation_and_package_type_default(self):
+        region = "us-east-1"
+        valid_arn = f"arn:aws:lambda:{region}:123456789012:function:orders"
+        gov_arn = "arn:aws-us-gov:lambda:us-gov-west-1:123456789012:function:gov-orders"
+        bad_arns = [
+            f"arn:aws:lambda:{region}:123456789012:function:",
+            f"arn:aws:lambda:{region}:123456789012:function:   ",
+            f"arn::lambda:{region}:123456789012:function:orders",
+            f"arn:   :lambda:{region}:123456789012:function:orders",
+            f"arn:aws:lambda:{region}::function:orders",
+            f"arn:aws:lambda:{region}:   :function:orders",
+            12345,
+            None,
+        ]
+        runner = fake_runner([
+            ("lambda list-functions", {"Functions": [
+                {"FunctionArn": bad} for bad in bad_arns
+            ] + [
+                {"FunctionArn": valid_arn, "PackageType": None},
+            ]}),
+            ("lambda list-tags", {"Tags": {}}),
+            ("lambda list-function-url-configs", {"FunctionUrlConfigs": []}),
+        ])
+        warnings = []
+        patterns = [item for item in self.patterns if item.get("provider") == "aws"]
+        resources = self.mod._aws_lambda_inventory(
+            runner, "prod", region, patterns, warnings, None,
+        )
+        self.assertEqual([valid_arn], [r["identifier"] for r in resources])
+        self.assertEqual("Zip", resources[0]["packageType"])
+        self.assertEqual(len(bad_arns), len(warnings))
+        self.assertTrue(all("has no in-scope function ARN" in w for w in warnings))
+
+        gov_runner = fake_runner([
+            ("lambda list-functions", {"Functions": [{"FunctionArn": gov_arn}]}),
+            ("lambda list-tags", {"Tags": {}}),
+            ("lambda list-function-url-configs", {"FunctionUrlConfigs": []}),
+        ])
+        gov_warnings = []
+        gov_resources = self.mod._aws_lambda_inventory(
+            gov_runner, "prod", "us-gov-west-1", patterns, gov_warnings, "123456789012",
+        )
+        self.assertEqual([gov_arn], [r["identifier"] for r in gov_resources])
+        self.assertEqual("Zip", gov_resources[0]["packageType"])
+        self.assertEqual([], gov_warnings)
+
+    def test_lambda_pagination_markers_and_guards(self):
+        region = "us-east-1"
+        arn1 = f"arn:aws:lambda:{region}:123456789012:function:fn-1"
+        arn2 = f"arn:aws:lambda:{region}:123456789012:function:fn-2"
+        arn3 = f"arn:aws:lambda:{region}:123456789012:function:fn-3"
+        runner = fake_runner([
+            ("lambda list-functions --marker fn-page-3", {"Functions": [{"FunctionArn": arn3}]}),
+            ("lambda list-functions --marker fn-page-2", {"Functions": [{"FunctionArn": arn2}], "NextMarker": "fn-page-3"}),
+            ("lambda list-functions", {"Functions": [{"FunctionArn": arn1}], "NextMarker": "fn-page-2"}),
+            ("lambda list-tags", {"Tags": {}}),
+            (f"list-function-url-configs --function-name {arn1} --marker url-page-2", {
+                "FunctionUrlConfigs": [
+                    {"FunctionUrl": "https://u2.example.test/", "FunctionArn": f"{arn1}:prod", "AuthType": "NONE"},
+                ],
+            }),
+            (f"list-function-url-configs --function-name {arn1}", {
+                "FunctionUrlConfigs": [
+                    {"FunctionUrl": "https://u1.example.test/", "FunctionArn": arn1, "AuthType": "AWS_IAM"},
+                ],
+                "NextMarker": "url-page-2",
+            }),
+            ("lambda list-function-url-configs", {"FunctionUrlConfigs": []}),
+        ])
+        warnings = []
+        patterns = [item for item in self.patterns if item.get("provider") == "aws"]
+        resources = self.mod._aws_lambda_inventory(
+            runner, "prod", region, patterns, warnings, "123456789012",
+        )
+        self.assertEqual([arn1, arn2, arn3], [r["identifier"] for r in resources])
+        self.assertEqual(
+            [
+                {"targetArn": arn1, "authentication": "AWS_IAM"},
+                {"targetArn": f"{arn1}:prod", "authentication": "NONE"},
+            ],
+            resources[0]["functionUrls"],
+        )
+        self.assertEqual([], warnings)
+
+        single_runner = fake_runner([
+            ("lambda list-functions", {"Functions": [{"FunctionArn": arn1}]}),
+            ("lambda list-tags", {"Tags": {}}),
+            ("lambda list-function-url-configs", {"FunctionUrlConfigs": []}),
+        ])
+        single_warnings = []
+        self.mod._aws_lambda_inventory(
+            single_runner, "prod", region, patterns, single_warnings, "123456789012",
+        )
+        self.assertEqual([], single_warnings)
+        self.assertEqual(1, sum(1 for c in single_runner.calls if "list-functions" in c))
+        self.assertEqual(1, sum(1 for c in single_runner.calls if "list-function-url-configs" in c))
+        self.assertFalse(any("--marker" in c for c in single_runner.calls))
+
+        cycle_runner = fake_runner([
+            ("lambda list-functions --marker loop-1", {"Functions": [{"FunctionArn": arn2}], "NextMarker": "loop-1"}),
+            ("lambda list-functions", {"Functions": [{"FunctionArn": arn1}], "NextMarker": "loop-1"}),
+            ("lambda list-tags", {"Tags": {}}),
+            ("lambda list-function-url-configs", {"FunctionUrlConfigs": []}),
+        ])
+        cycle_warnings = []
+        cycle_resources = self.mod._aws_lambda_inventory(
+            cycle_runner, "prod", region, patterns, cycle_warnings, "123456789012",
+        )
+        self.assertEqual([arn1, arn2], [r["identifier"] for r in cycle_resources])
+        self.assertEqual(1, len(cycle_warnings))
+        self.assertIn("NextMarker", cycle_warnings[0])
+
+        token_runner = fake_runner([
+            ("lambda list-functions", {"Functions": [{"FunctionArn": arn1}], "NextToken": "tok-2"}),
+            ("lambda list-tags", {"Tags": {}}),
+            ("lambda list-function-url-configs", {
+                "FunctionUrlConfigs": [
+                    {"FunctionUrl": "https://u1.example.test/", "FunctionArn": arn1, "AuthType": "AWS_IAM"},
+                ],
+                "NextToken": "url-tok-2",
+            }),
+        ])
+        token_warnings = []
+        token_resources = self.mod._aws_lambda_inventory(
+            token_runner, "prod", region, patterns, token_warnings, "123456789012",
+        )
+        self.assertEqual([arn1], [r["identifier"] for r in token_resources])
+        self.assertEqual(2, len(token_warnings))
+        self.assertTrue(all("NextToken" in w for w in token_warnings))
+
+    def test_lambda_empty_stdout_and_malformed_json_degrade_with_warnings(self):
+        region = "us-east-1"
+        arn = f"arn:aws:lambda:{region}:123456789012:function:orders"
+        patterns = [item for item in self.patterns if item.get("provider") == "aws"]
+
+        warnings = []
+        resources = self.mod._aws_lambda_inventory(
+            fake_runner([("lambda list-functions", "")]),
+            "prod", region, patterns, warnings, "123456789012",
+        )
+        self.assertEqual([], resources)
+        self.assertEqual([f"Lambda functions were not enumerated for region {region}"], warnings)
+
+        warnings = []
+        resources = self.mod._aws_lambda_inventory(
+            fake_runner([("lambda list-functions", "{not-json")]),
+            "prod", region, patterns, warnings, "123456789012",
+        )
+        self.assertEqual([], resources)
+        self.assertEqual([f"Lambda functions were not enumerated for region {region}"], warnings)
+
+        warnings = []
+        resources = self.mod._aws_lambda_inventory(
+            fake_runner([
+                ("lambda list-functions", {"Functions": [{"FunctionArn": arn}]}),
+                ("lambda list-tags", ""),
+                ("lambda list-function-url-configs", "{bad-json"),
+            ]),
+            "prod", region, patterns, warnings, "123456789012",
+        )
+        self.assertEqual([arn], [r["identifier"] for r in resources])
+        self.assertEqual({}, resources[0]["tags"])
+        self.assertNotIn("functionUrls", resources[0])
+        self.assertEqual(
+            [
+                f"Lambda tags were not read for {arn}",
+                f"Lambda Function URLs were not read for {arn}",
+            ],
+            warnings,
+        )
 
     def test_aws_inventory(self):
         runner = self.make_runner()
@@ -516,6 +724,7 @@ class AwsInventoryTests(unittest.TestCase):
         self.assertEqual("aws", scope["provider"])
         self.assertEqual("123456789012", scope["account"])
         self.assertEqual("prod", scope["provenance"]["profile"])
+        self.assertEqual([], scope["warnings"])
         by_id = {r["identifier"]: r for r in scope["resources"]}
         self.assertEqual(["aws-cloudformation-templates"],
                          by_id["cf-templates-9x-us-east-1"]["builtinPatterns"])
@@ -534,9 +743,6 @@ class AwsInventoryTests(unittest.TestCase):
         self.assertIn(":task-definition/api-server:4", by_id["api-server:4"]["providerUri"])
         # every aws call pins the confirmed profile
         for call in runner.calls:
-            if call and call[0] == "aws":
-                self.assertIn("--profile", call)
-                self.assertIn("prod", call)
             if call and call[0] == "aws":
                 self.assertIn("--profile", call)
                 self.assertIn("prod", call)

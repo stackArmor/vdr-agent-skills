@@ -103,7 +103,7 @@ def cloud_scopes(policy):
     return result
 
 
-def inventory_rows(inventory, mode):
+def inventory_rows(inventory, mode, regional_collisions=frozenset()):
     rows = []
     if mode == "cloud":
         seen_scopes = set()
@@ -114,6 +114,8 @@ def inventory_rows(inventory, mode):
             seen_scopes.add(key)
             for resource in scope["resources"]:
                 identity = (key, resource["type"], resource["identifier"])
+                if identity in regional_collisions:
+                    identity += (resource.get("region") or "",)
                 rows.append((identity, resource, scope))
     else:
         context = inventory.get("context")
@@ -316,7 +318,11 @@ def additions_guard(baseline, candidate, mode, errors):
 
 def analyze(baseline, inventory, mode, candidate=None, previous=None):
     validator = load_validator()
-    rows = inventory_rows(inventory, mode)
+    collisions = frozenset()
+    if mode == "cloud":
+        scopes_from_both_runs = inventory["scopes"] + (previous or {}).get("scopes", [])
+        collisions = validator.regional_collisions({"scopes": scopes_from_both_runs})
+    rows = inventory_rows(inventory, mode, collisions)
     prior = None
     if previous is not None:
         if mode == "k8s" and (previous.get("context"), previous.get("scope")) != (
@@ -324,7 +330,7 @@ def analyze(baseline, inventory, mode, candidate=None, previous=None):
             inventory.get("scope"),
         ):
             raise ValueError("previous Kubernetes inventory has a different context/scope")
-        prior = {row[0] for row in inventory_rows(previous, mode)}
+        prior = {row[0] for row in inventory_rows(previous, mode, collisions)}
     errors, entries = [], []
     if mode == "cloud":
         for label, policy in (("baseline", baseline), ("candidate", candidate)):

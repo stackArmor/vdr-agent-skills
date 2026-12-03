@@ -412,7 +412,7 @@ Record undeployed support as pending rollout even when the YAML validates.
 ### Lambda assignment boundaries
 
 Assign `AWS::Lambda::Function` by function name (and region for repeated names),
-using its unqualified ARN in `providerUri` as the identity. Tags and impact
+using its unqualified ARN in `identifier` and `providerUri` as the coverage identity. Tags and impact
 profiles apply to the function. Container scan findings identify the version
 that runs the image. Inventory can include ZIP functions for policy coverage.
 VDR image scans cover only `PackageType: Image`.

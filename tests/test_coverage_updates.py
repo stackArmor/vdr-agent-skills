@@ -277,6 +277,15 @@ class CoverageUpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.mod.analyze(baseline, cloud_inventory(), "cloud")
 
+    def test_same_resource_name_in_two_regions_preserves_prior_identity(self):
+        east = cloud_resource("known-prod", region="us-east-1")
+        west = cloud_resource("known-prod", region="us-west-2")
+        report = self.mod.analyze(
+            cloud_policy(), cloud_inventory(east, west), "cloud", previous=cloud_inventory(east),
+        )
+        self.assertEqual([False, True], [entry["newResource"] for entry in report["assignments"]])
+        self.assertEqual([], report["notObserved"])
+
     def test_prior_inventory_reports_new_and_not_observed_without_deletion(self):
         report = self.mod.analyze(
             cloud_policy(),
