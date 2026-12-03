@@ -42,7 +42,7 @@ the separate `../update-cloud-vdr-config/SKILL.md` workflow instead.
   or `vdr-cloud.yaml` files. Run the full operator interview fresh for Class,
   agency scope, and consequence; never treat historical artifacts or prior runs
   as current operator attestations.
-- **TSW consumes `vdr-cloud.yaml` automatically in managed deployments.** The plugin also supports an optional `--cloud-config FILE` for standalone local/CI scans of ECS and Cloud Run; managed TCS jobs leave it unset. Verify the
+- **TSW consumes `vdr-cloud.yaml` automatically in managed deployments.** The plugin also supports an optional `--cloud-config FILE` for standalone local/CI scans of ECS, Lambda, and Cloud Run; managed TCS jobs leave it unset. Verify the
   consumer's supported types and collection capabilities before claiming runtime
   coverage. Published rules for undeployed support remain pending rollout.
 - Treat the document as the **primary** assignment surface for every inventoried
@@ -391,7 +391,7 @@ Report totals by scope, status (`operator-confirmed`, `agent-inferred`,
 `builtin-pattern`), and confidence. Repeat the non-high-confidence manual-review
 list in the terminal; do not hide it behind the YAML. State the
 consumer caveat plainly: TSW automatically consumes `vdr-cloud.yaml` in managed
-deployments. Standalone ECS/Cloud Run plugin builds can optionally use
+deployments. Standalone ECS, Lambda, and Cloud Run plugin builds can optionally use
 `--cloud-config FILE`; verify that the installed version supports it. Managed
 TCS jobs leave it unset. Runtime coverage still requires deployed collectors,
 identity matching, and policy type support.
@@ -408,6 +408,22 @@ ARNs as `providerUri`. Container findings identify the **task-definition revisio
 not implicitly assign its task definitions. Verify deployed TSW ECS inventory,
 ARN matching, and policy type support before claiming effective runtime coverage.
 Record undeployed support as pending rollout even when the YAML validates.
+
+### Lambda assignment boundaries
+
+Assign `AWS::Lambda::Function` by function name (and region for repeated names),
+using its unqualified ARN in `identifier` and `providerUri` as the coverage identity. Tags and impact
+profiles apply to the function. Container scan findings identify the version
+that runs the image. Inventory can include ZIP functions for policy coverage.
+VDR image scans cover only `PackageType: Image`.
+
+A configured Function URL is a public internet route even when it requires
+IAM authorization. TSW can also observe deployed public API Gateway routes and
+internet-facing ALB rules that forward to Lambda targets. Use those observations
+to distinguish proven public routes from unknown reachability. A missing URL or
+an unreadable listing provides no negative evidence. Preserve any existing
+operator attestation and verify deployed TSW type support before claiming
+runtime assignment coverage.
 
 For standalone plugin use, select the same account/project scope and preserve the
 policy digest and assignment evidence. Some network rules require inventory facts

@@ -8,7 +8,7 @@ the cloud analogue of the `vdr-fedramp` scoring ConfigMap. Per-resource
 `vdr.fedramp.io/*` tags (the `tag-terraform-vdr-assets` path) remain valid but
 are demoted to the exception/override mechanism.
 
-**TSW consumes this policy automatically in managed deployments.** The plugin can optionally consume the same file with `--cloud-config FILE` for standalone ECS/Cloud Run scans. Managed TCS jobs leave the flag unset.
+**TSW consumes this policy automatically in managed deployments.** The plugin can optionally consume the same file with `--cloud-config FILE` for standalone ECS, Lambda, and Cloud Run scans. Managed TCS jobs leave the flag unset.
 Rules become effective only when the deployed consumer collects their resource
 types and accepts the document. Do not claim coverage from YAML alone.
 
@@ -261,6 +261,7 @@ identities.
 | AWS | `AWS::S3::Bucket` | S3 bucket name |
 | AWS | `AWS::EC2::Instance` | EC2 **instance ID** (Name-tag matching goes through `tagRules`) |
 | AWS | `AWS::RDS::DBInstance` | RDS DB identifier |
+| AWS | `AWS::Lambda::Function` | unqualified function name for rule matching, with `region` to distinguish same-name functions; coverage uses the full unqualified ARN |
 | AWS | `AWS::ECS::TaskDefinition` | ECS Task Definition `family:revision` (e.g. `api-server:4`) |
 | AWS | `AWS::ECS::Service` | ECS Service identifier (`cluster/service` or `service`) |
 | AWS | `AWS::ECS::Cluster` | ECS Cluster name |

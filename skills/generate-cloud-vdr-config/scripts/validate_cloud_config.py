@@ -296,7 +296,7 @@ def scope_key(scope):
     return "%s/%s" % (provider, identity)
 
 
-def _regional_collisions(inventory):
+def regional_collisions(inventory):
     """(scope, type, identifier) triples that recur in more than one region.
 
     Only these need region in their coverage key; every other resource keeps
@@ -402,7 +402,7 @@ def _matched_sets(scope, resources):
     for family in FAMILIES:
         family_sets = []
         for rule in scope.get(family) or []:
-            hits = {(res["type"], res["identifier"]) for res in resources
+            hits = {(res["type"], res["identifier"], res.get("region")) for res in resources
                     if rule_matches(rule, res, family)}
             family_sets.append(hits)
         matched[family] = family_sets
@@ -556,7 +556,7 @@ def validate(plan, inventory, coverage, rendered_text):
 
     # Checks 4, 5, 6 over scopes present on both sides.
     resolved_by_key = {}
-    collisions = _regional_collisions(inventory)
+    collisions = regional_collisions(inventory)
     for key in sorted(set(plan_scopes) & set(inventory_scopes)):
         scope = plan_scopes[key]
         resources = inventory_scopes[key].get("resources", [])

@@ -256,6 +256,14 @@ class ValidateTests(unittest.TestCase):
         self.assertFalse(any("appears" in e or "inventory equation" in e
                              for e in errors), errors)
 
+    def test_region_pinned_rules_do_not_shadow_one_another(self):
+        plan, inventory, coverage = self._two_region_fixture()
+        scope = plan["scopes"][0]
+        original = scope["nameRules"][0]
+        scope["nameRules"] = [{**original, "region": item["region"]} for item in coverage["assignments"]]
+        coverage["assignments"][1]["resolutionSource"] = "nameRules[1]"
+        self.assertEqual([], self.mod.validate(plan, inventory, coverage, self.render(plan)))
+
     def test_cross_region_collision_requires_region_on_assignment(self):
         plan, inventory, coverage = self._two_region_fixture()
         for a in coverage["assignments"]:

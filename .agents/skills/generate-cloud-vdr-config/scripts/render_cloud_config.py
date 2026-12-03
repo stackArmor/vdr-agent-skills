@@ -18,7 +18,7 @@ _spec.loader.exec_module(_name_matching)
 
 HEADER = [
     "# Central cloud-resource scoring assignment surface for TSW.",
-    "# TSW consumes this policy; trivy-plugin-vdr does not. Deployed type support is required.",
+    "# TSW consumes this policy automatically. Supported standalone scans can use --cloud-config.",
     "apiVersion: vdr.fedramp.io/v1alpha1",
     "kind: CloudResourceScoringConfig",
 ]
