@@ -54,8 +54,8 @@ Read the sibling `../generate-cloud-vdr-config/SKILL.md` for discovery and schem
 details, but use this skill's incremental boundaries instead of its full
 interview/generation workflow. Run its `scripts/inventory_cloud_resources.py`
 once per confirmed scope, writing only this run's exact outputs. Pass explicit
-GCP projects, AWS profiles/regions, or Azure subscriptions. Merge an explicit list of those files;
-never merge a glob containing prior runs. Keep failed/degraded scope warnings.
+GCP projects, AWS profiles/regions, or Azure subscriptions. Merge an explicit list
+of those files. Never merge a glob containing prior runs. Keep failed/degraded scope warnings.
 If Cloud Asset is unavailable, the generator uses regular service APIs for
 resources and attached IAM policies; `--no-asset-api` forces that path. Disabled
 or failed service queries contribute no records and do not block other services.
@@ -77,7 +77,9 @@ Optionally supply `--previous-inventory <trusted-prior-snapshot>` to identify
 new identities. Without it, call findings coverage gaps, not proven newly
 created resources. Identity includes project/account/subscription, type and primary
 identifier; Azure coverage retains full normalized ARM IDs, while name rules
-match the separate short resource name. For other providers, use full KMS/key/role paths and scoped IAM-binding identities.
+match the separate short resource name. Lambda coverage retains the base function
+ARN while rules use the function name and region. For other providers, use full
+KMS/key/role paths and scoped IAM-binding identities.
 GKE clusters, node pools, fleet memberships, Binary Authorization policies,
 subnets and load-balancer proxies are cloud resource types. Read the generator's
 `references/gke-infrastructure.md` for their identifiers and policy evidence.
@@ -160,7 +162,7 @@ delta helper; use an existing environment with it or report the missing parser.
 Report covered-unchanged, gap, proposed-addition and blocker counts by scope,
 new/unknown identities, every failed/degraded scope, and manual-review decisions.
 State explicitly that existing scores were preserved, not re-evaluated. TSW
-consumes this policy automatically. For standalone local/CI ECS or Cloud Run scans, plugin builds supporting `--cloud-config FILE` can consume the same document. Managed TCS jobs leave that flag unset. No changes should be emitted
+consumes this policy automatically. For standalone local/CI ECS, Lambda, or Cloud Run scans, plugin builds supporting `--cloud-config FILE` can consume the same document. Managed TCS jobs leave that flag unset. No changes should be emitted
 when there are no gaps. Partial discovery cannot establish exhaustive coverage.
 
 All outputs stay local. A request to update coverage is not authorization to
