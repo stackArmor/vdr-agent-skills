@@ -261,6 +261,7 @@ identities.
 | AWS | `AWS::S3::Bucket` | S3 bucket name |
 | AWS | `AWS::EC2::Instance` | EC2 **instance ID** (Name-tag matching goes through `tagRules`) |
 | AWS | `AWS::RDS::DBInstance` | RDS DB identifier |
+| AWS | `AWS::Lambda::Function` | unqualified function name for rule matching, with `region` to distinguish same-name functions; coverage uses the full unqualified ARN |
 | AWS | `AWS::ECS::TaskDefinition` | ECS Task Definition `family:revision` (e.g. `api-server:4`) |
 | AWS | `AWS::ECS::Service` | ECS Service identifier (`cluster/service` or `service`) |
 | AWS | `AWS::ECS::Cluster` | ECS Cluster name |

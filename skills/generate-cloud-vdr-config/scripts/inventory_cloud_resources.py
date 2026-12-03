@@ -392,7 +392,50 @@ def _aws_s3_inventory(runner, profile, provider_patterns, warnings):
     return resources
 
 
-def _aws_region_inventory(runner, profile, region, provider_patterns, warnings=None):
+def _aws_lambda_inventory(runner, profile, region, patterns, warnings, account):
+    try:
+        response = _aws_json(runner, ["lambda", "list-functions"], profile, region)
+    except RuntimeError:
+        warnings.append(f"Lambda functions were not enumerated for region {region}")
+        return []
+    resources = []
+    for function in response.get("Functions") or []:
+        arn = function.get("FunctionArn") or ""
+        fields = arn.split(":", 6)
+        if (len(fields) != 7 or fields[0] != "arn" or fields[2:4] != ["lambda", region]
+                or fields[5] != "function" or ":" in fields[6] or (account and fields[4] != account)):
+            warnings.append(f"A Lambda function in {region} has no in-scope function ARN")
+            continue
+        tags = {}
+        try:
+            tags = _aws_json(runner, ["lambda", "list-tags", "--resource", arn], profile, region).get("Tags") or {}
+        except RuntimeError:
+            warnings.append(f"Lambda tags were not read for {arn}")
+        vpc = function.get("VpcConfig") or {}
+        subnets = vpc.get("SubnetIds") or []
+        resource = _build_resource(
+            "AWS::Lambda::Function", fields[6], region, tags, vpc.get("VpcId") or None,
+            subnets[0] if len(subnets) == 1 else None, patterns, provider="aws",
+        )
+        resource.update(
+            identifier=arn, name=fields[6], providerUri=arn,
+            packageType=function.get("PackageType", "Zip"), subnets=subnets,
+        )
+        try:
+            urls = _aws_json(
+                runner, ["lambda", "list-function-url-configs", "--function-name", arn], profile, region,
+            )
+            resource["functionUrls"] = [
+                {"targetArn": item.get("FunctionArn"), "authentication": item.get("AuthType")}
+                for item in urls.get("FunctionUrlConfigs") or [] if item.get("FunctionUrl")
+            ]
+        except RuntimeError:
+            warnings.append(f"Lambda Function URLs were not read for {arn}")
+        resources.append(resource)
+    return resources
+
+
+def _aws_region_inventory(runner, profile, region, provider_patterns, warnings=None, account=None):
     if warnings is None:
         warnings = []
     resources = []
@@ -479,6 +522,7 @@ def _aws_region_inventory(runner, profile, region, provider_patterns, warnings=N
         first_line = str(exc).splitlines()[0] if str(exc) else ""
         warnings.append("ECS services were not enumerated for region %s: %s" % (region, first_line))
 
+    resources.extend(_aws_lambda_inventory(runner, profile, region, provider_patterns, warnings, account))
     return resources
 
 
@@ -492,7 +536,7 @@ def inventory_aws(profile, regions, patterns, runner=run_command):
     resources = _aws_s3_inventory(runner, profile, provider_patterns, warnings)
     for region in regions:
         resources.extend(_aws_region_inventory(
-            runner, profile, region, provider_patterns, warnings))
+            runner, profile, region, provider_patterns, warnings, account))
 
     provenance = {
         "inventorySource": "per-service",
