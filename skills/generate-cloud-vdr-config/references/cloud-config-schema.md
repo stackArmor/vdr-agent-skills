@@ -207,8 +207,9 @@ nameRules:
 
 Single-quoted YAML preserves regex backslashes; double-quoted YAML requires
 `\\` for a literal backslash. The renderer always emits safely quoted regex
-strings. Match regexes against the identifier table below, not display names,
-Name tags, or arbitrary provider URIs. Optional type/tag/region constraints AND
+strings. Match regexes against the identifier table below, not arbitrary
+display names or provider URIs (note that `AWS::EC2::Instance` uses the EC2
+`Name` tag when present, per the table below). Optional type/tag/region constraints AND
 with the regex. Regex and glob rules share document order and per-attribute
 precedence; regex is not a higher-priority rule family.
 
@@ -221,10 +222,14 @@ refactor, checked for equivalent resolved attributes against the same inventory.
 
 ## Primary identifiers
 
-`match` globs or `matchRegex` expressions match the type's **primary identifier**, fixed by this
-table. AWS Name-tag matching goes through `tagRules` (`matchTags: {Name:
-"web-*"}`), never `nameRules`, so a resource never has two competing name
-identities.
+`match` globs or `matchRegex` expressions match the type's **primary identifier**
+(TSW's `InventoryResource.name`), fixed by this table. For `AWS::EC2::Instance`,
+TSW sets `InventoryResource.name` to the EC2 `Name` tag when present (non-blank)
+and falls back to the `i-...` instance ID only when untagged, while coverage
+retains the immutable instance ID as `identifier`. For tagged or ephemeral
+EC2/EKS/ASG instances, prefer `tagRules` (such as `Name`, `eks:nodegroup-name`,
+or `aws:autoscaling:groupName`), `networkRules`, or `typeRules` over `nameRules`
+by instance ID.
 
 | Provider | Resource type | Primary identifier |
 |---|---|---|
@@ -259,7 +264,7 @@ identities.
 | GCP | `artifactregistry.googleapis.com/DockerImage` | full `projects/.../locations/.../repositories/.../dockerImages/...` path |
 | GCP | `vdr.fedramp.io/IAMBinding` | `binding-<SHA256>`; synthetic attached-resource/member/role/condition identity |
 | AWS | `AWS::S3::Bucket` | S3 bucket name |
-| AWS | `AWS::EC2::Instance` | EC2 **instance ID** (Name-tag matching goes through `tagRules`) |
+| AWS | `AWS::EC2::Instance` | EC2 `Name` tag when set (non-blank), falling back to instance ID (`i-...`) when untagged; coverage uses the instance ID. Prefer `tagRules` / `networkRules` for tagged or ephemeral instances |
 | AWS | `AWS::RDS::DBInstance` | RDS DB identifier |
 | AWS | `AWS::Lambda::Function` | unqualified function name for rule matching, with `region` to distinguish same-name functions; coverage uses the full unqualified ARN |
 | AWS | `AWS::ECS::TaskDefinition` | ECS Task Definition `family:revision` (e.g. `api-server:4`) |

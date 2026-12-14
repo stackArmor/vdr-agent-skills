@@ -731,6 +731,7 @@ class AwsInventoryTests(unittest.TestCase):
         self.assertEqual({"vdr.fedramp.io/multi-agency": "true"},
                          by_id["acme-prod-data"]["vdrTags"])
         ec2 = by_id["i-0abc"]
+        self.assertEqual("web-1", ec2["name"])
         self.assertEqual("vpc-11", ec2["network"])
         self.assertEqual("subnet-22", ec2["subnet"])
         self.assertIn("aws-cloudformation-managed", ec2["builtinPatterns"])
@@ -746,3 +747,28 @@ class AwsInventoryTests(unittest.TestCase):
             if call and call[0] == "aws":
                 self.assertIn("--profile", call)
                 self.assertIn("prod", call)
+
+    def test_aws_ec2_name_uses_trimmed_name_tag_with_instance_id_fallback(self):
+        runner = fake_runner([
+            ("ec2 describe-instances",
+             {"Reservations": [{"Instances": [
+                 {"InstanceId": "i-0tagged", "VpcId": "vpc-11", "SubnetId": "subnet-22",
+                  "Tags": [{"Key": "Name", "Value": "  gss-tsw-01  "}]},
+                 {"InstanceId": "i-0untagged", "VpcId": "vpc-11", "SubnetId": "subnet-22",
+                  "Tags": [{"Key": "env", "Value": "prod"}]},
+                 {"InstanceId": "i-0blank", "VpcId": "vpc-11", "SubnetId": "subnet-22",
+                  "Tags": [{"Key": "Name", "Value": "   "}]},
+             ]}]}),
+            ("rds describe-db-instances", {"DBInstances": []}),
+            ("ecs list-task-definitions", {"taskDefinitionArns": []}),
+            ("ecs list-clusters", {"clusterArns": []}),
+            ("lambda list-functions", {"Functions": []}),
+        ])
+        aws_patterns = [p for p in self.patterns if p.get("provider") == "aws"]
+        resources = self.mod._aws_region_inventory(
+            runner, "prod", "us-east-1", aws_patterns, [], "123456789012"
+        )
+        by_id = {r["identifier"]: r for r in resources}
+        self.assertEqual("gss-tsw-01", by_id["i-0tagged"]["name"])
+        self.assertEqual("i-0untagged", by_id["i-0untagged"]["name"])
+        self.assertEqual("i-0blank", by_id["i-0blank"]["name"])

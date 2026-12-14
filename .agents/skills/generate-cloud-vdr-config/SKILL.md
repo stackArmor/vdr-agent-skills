@@ -311,6 +311,10 @@ Write `./vdr-cloud-output/assignment-plan.json` (shape in
 correctly covers each coherent group:
 
 - Prefer `nameRules` with exact primary identifiers (see the identifier table).
+  For `AWS::EC2::Instance`, TSW evaluates `nameRules` against the EC2 `Name` tag
+  when present and only falls back to `i-...` when untagged — never emit
+  `nameRules` matching `i-...` for an EC2 instance that has a `Name` tag (prefer
+  `tagRules` over `Name` / nodegroup / ASG tags, or `nameRules` matching `resource.name`).
   Use `match` for globs or `matchRegex` for a whole-identifier regular expression,
   never both. A grouped rule may cover resources only when every current match
   shares the assigned profile and review rationale; always pin `type`. Explicit

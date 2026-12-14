@@ -317,6 +317,41 @@ class ValidateTests(unittest.TestCase):
         report = self.mod.confidence_report(plan, coverage)
         self.assertIn("none", report.lower())
 
+    def test_aws_ec2_name_rule_matches_name_tag_not_instance_id_when_tagged(self):
+        tagged = {
+            "type": "AWS::EC2::Instance",
+            "identifier": "i-0tagged",
+            "name": "gss-tsw-01",
+            "region": "us-east-1",
+            "network": "vpc-11",
+            "subnet": "subnet-22",
+            "tags": {"Name": "gss-tsw-01"},
+            "vdrTags": {},
+            "builtinPatterns": [],
+        }
+        untagged = {
+            "type": "AWS::EC2::Instance",
+            "identifier": "i-0untagged",
+            "name": "i-0untagged",
+            "region": "us-east-1",
+            "network": "vpc-11",
+            "subnet": "subnet-22",
+            "tags": {},
+            "vdrTags": {},
+            "builtinPatterns": [],
+        }
+        # Matching by instance ID fails on a tagged EC2 instance (mirrors TSW runtime)
+        self.assertFalse(self.mod.rule_matches(
+            rule(type="AWS::EC2::Instance", match="i-0tagged"), tagged, "nameRules"))
+        # Matching by Name tag succeeds on a tagged EC2 instance via nameRules or tagRules
+        self.assertTrue(self.mod.rule_matches(
+            rule(type="AWS::EC2::Instance", match="gss-tsw-01"), tagged, "nameRules"))
+        self.assertTrue(self.mod.rule_matches(
+            rule(type="AWS::EC2::Instance", matchTags={"Name": "gss-tsw-01"}), tagged, "tagRules"))
+        # Untagged EC2 instance still falls back to matching its instance ID
+        self.assertTrue(self.mod.rule_matches(
+            rule(type="AWS::EC2::Instance", match="i-0untagged"), untagged, "nameRules"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -493,11 +493,15 @@ def _aws_region_inventory(runner, profile, region, provider_patterns, warnings=N
         ec2 = _aws_json(runner, ["ec2", "describe-instances"], profile, region)
         for reservation in ec2.get("Reservations") or []:
             for instance in reservation.get("Instances") or []:
-                resources.append(_build_resource(
-                    "AWS::EC2::Instance", instance.get("InstanceId"), region,
-                    _kv_list_to_dict(instance.get("Tags")),
+                instance_id = instance.get("InstanceId")
+                tags = _kv_list_to_dict(instance.get("Tags"))
+                resource = _build_resource(
+                    "AWS::EC2::Instance", instance_id, region,
+                    tags,
                     instance.get("VpcId"), instance.get("SubnetId"),
-                    provider_patterns, provider="aws"))
+                    provider_patterns, provider="aws")
+                resource["name"] = str(tags.get("Name") or "").strip() or instance_id
+                resources.append(resource)
     except RuntimeError as exc:
         first_line = str(exc).splitlines()[0] if str(exc) else ""
         warnings.append("EC2 instances were not enumerated for region %s: %s" % (region, first_line))
